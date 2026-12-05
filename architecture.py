@@ -29,5 +29,5 @@ class PacmanNetwork(nn.Module):
         self.criterion = nn.CrossEntropyLoss()
 
     def forward(self, x):
-        # Your code here
-        return  # ...
+        # x is the feature tensor with the batch and we need to pass it into the network
+        return self.mlp(x)

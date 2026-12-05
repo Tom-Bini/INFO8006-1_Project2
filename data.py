@@ -6,6 +6,7 @@ from torch.utils.data import Dataset
 ACTIONS = ["North", "South", "East", "West"]
 DIRECTIONS = {"North": (0, 1), "South": (0, -1),
               "East": (1, 0), "West": (-1, 0)}
+ACTION_TO_IDX = {a: i for i, a in enumerate(ACTIONS)}
 MAX_GHOSTS = 2 # Dans le fichier des data sur quoi on train il y a que 1 ou 2 ghost
 
 def state_to_tensor(state):
@@ -68,13 +69,17 @@ class PacmanDataset(Dataset):
         with open(path, "rb") as f:
             data = pickle.load(f)
 
+        layout_ids = {}
         self.inputs = []
         self.actions = []
+        self.layouts = []
 
         for s, a in data:
             x = state_to_tensor(s)
             self.inputs.append(x)
-            self.actions.append(a)
+            self.actions.append(torch.tensor(ACTION_TO_IDX[a], dtype=torch.long))
+            walls = tuple(s.getWalls().asList())
+            self.layouts.append(layout_ids.setdefault(walls, len(layout_ids)))
 
     def __len__(self):
         return len(self.inputs)
