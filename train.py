@@ -57,7 +57,7 @@ class Pipeline(nn.Module):
         print("Beginning of the training of your network...")
 
         batch_size = 256
-        epochs = 32
+        epochs = 512
 
         train_set, val_set = self.split_by_layout()
 
@@ -109,7 +109,8 @@ class Pipeline(nn.Module):
 
             print(f"Epoch {epoch + 1}/{epochs} - loss: {train_loss:.4f} - "
                 f"val loss: {val_loss:.4f} - val acc: {val_acc:.3f}")
-            plot_history(history)
+            title = f"training_curves_{epochs}epoch"
+            plot_history(history, path = title)
 
         torch.save(self.model.state_dict(), "pacman_model.pth")
         print("Model saved !")
