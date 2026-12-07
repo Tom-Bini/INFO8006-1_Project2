@@ -47,7 +47,7 @@ def state_to_tensor(state):
 
     features = []
 
-    # Actions légales (4) + mur et nourriture dans chaque case voisine (8)
+    # Actions légales (4) + mur et nourriture dans chaque case voisine (8) -> total: 12
     for a in ACTIONS:
         dx, dy = DIRECTIONS[a]
         features.append(float(a in legal))
@@ -55,7 +55,7 @@ def state_to_tensor(state):
         features.append(float(food[px + dx][py + dy]))
 
     # Fantômes triés par distance : présence (1) + distance BFS vers la case
-    # voisine dans chaque direction (4), pour 2 fantomes (10)
+    # voisine dans chaque direction (4), pour 2 fantômes (10) -> total: 22
     max_dist = walls.width + walls.height
     ghosts = sorted(state.getGhostPositions(),
                     key=lambda g: abs(g[0] - px) + abs(g[1] - py))
@@ -63,22 +63,28 @@ def state_to_tensor(state):
         if i < len(ghosts):
             gx, gy = ghosts[i]
             ghost_dist = bfs_distances(walls, [(int(gx), int(gy))])
-            features.append(1.0)  # presence
+            features.append(1.0)  # présence (1)
             for a in ACTIONS:
                 dx, dy = DIRECTIONS[a]
                 d = ghost_dist.get((px + dx, py + dy), max_dist)
-                features.append(d / max_dist) # normalise pour garder l'input de l'ordre de 1
+                features.append(d / max_dist)  # distance BFS par direction (4)
         else:
             features += [0.0] + [1.0] * len(ACTIONS)
-    # Nourriture la plus proche : position normaliser (2)
+
+    # Nourriture : distance BFS multi-source vers la nourriture la plus proche
+    # dans chaque direction (4) + proportion de nourriture restante (1) -> total: 27
     foods = food.asList()
     if foods:
-        fx, fy = min(foods, key=lambda f: abs(f[0] - px) + abs(f[1] - py))
-        features += [(fx - px) / width, (fy - py) / height]
+        food_dist = bfs_distances(walls, foods)
+        for a in ACTIONS:
+            dx, dy = DIRECTIONS[a]
+            d = food_dist.get((px + dx, py + dy), max_dist)
+            features.append(d / max_dist)  # distance BFS par direction (4)
+        features.append(len(foods) / (width + height))  # nourriture restante (1)
     else:
-        features += [0.0, 0.0]
-    
-    return torch.tensor(features, dtype=torch.float32) # tenseur de taille 24
+        features += [1.0] * len(ACTIONS) + [0.0]
+
+    return torch.tensor(features, dtype=torch.float32)  # tenseur de taille 27
 
 
 class PacmanDataset(Dataset):
