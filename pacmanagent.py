@@ -1,6 +1,8 @@
-from pacman_module.game import Agent
+import torch
 
-from data import state_to_tensor
+from pacman_module.game import Agent, Directions
+
+from data import ACTIONS, state_to_tensor
 
 
 class PacmanAgent(Agent):
@@ -24,5 +26,16 @@ class PacmanAgent(Agent):
             state: a GameState object
         """
         x = state_to_tensor(state).unsqueeze(0)
-        # Your code here
-        return  # ...
+
+        with torch.no_grad():
+            logits = self.model(x).squeeze(0)
+
+        legal = state.getLegalPacmanActions()
+
+
+        for i in torch.argsort(logits, descending=True).tolist():
+            if ACTIONS[i] in legal:
+                return ACTIONS[i]
+
+        
+        return  Directions.STOP
