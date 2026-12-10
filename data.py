@@ -27,6 +27,30 @@ def bfs_distances(walls, sources):
                 queue.append(nxt)
     return dist
 
+def safe_area(walls, start, blocked, ghost_dist):
+    """Nombre de cases atteignables depuis start avant les fantômes."""
+    inf = float("inf")
+    if 1 >= ghost_dist.get(start, inf):
+        return 0
+    seen = {start: 1}
+    queue = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        for dx, dy in DIRECTIONS.values():
+            nxt = (x + dx, y + dy)
+            if nxt in seen or nxt == blocked:
+                continue
+            if not (0 <= nxt[0] < walls.width
+                    and 0 <= nxt[1] < walls.height):
+                continue
+            if walls[nxt[0]][nxt[1]]:
+                continue
+            t = seen[(x, y)] + 1
+            if t < ghost_dist.get(nxt, inf):
+                seen[nxt] = t
+                queue.append(nxt)
+    return len(seen)
+
 def state_to_tensor(state):
     """
     Build the input of your network.
@@ -66,10 +90,24 @@ def state_to_tensor(state):
             features.append(1.0)  # présence (1)
             for a in ACTIONS:
                 dx, dy = DIRECTIONS[a]
-                d = ghost_dist.get((px + dx, py + dy), max_dist)
+                nxt = (px + dx, py + dy)
+                d = 0.0 if walls[nxt[0]][nxt[1]] else ghost_dist.get((px + dx, py + dy), max_dist)
                 features.append(d / max_dist)  # distance BFS par direction (4)
         else:
             features += [0.0] + [1.0] * len(ACTIONS)
+
+    # Espace de fuite : cases atteignables avant les fantômes, par action (4)
+    ghost_cells = [(int(gx), int(gy)) for gx, gy in ghosts]
+    ghost_all = bfs_distances(walls, ghost_cells)
+    free_cells = width * height - len(walls.asList())
+    for a in ACTIONS:
+        dx, dy = DIRECTIONS[a]
+        nxt = (px + dx, py + dy)
+        if walls[nxt[0]][nxt[1]]:
+            features.append(0.0)
+        else:
+            area = safe_area(walls, nxt, (px, py), ghost_all)
+            features.append(area / free_cells)
 
     # Nourriture : distance BFS multi-source vers la nourriture la plus proche
     # dans chaque direction (4) + proportion de nourriture restante (1) -> total: 27
@@ -78,13 +116,14 @@ def state_to_tensor(state):
         food_dist = bfs_distances(walls, foods)
         for a in ACTIONS:
             dx, dy = DIRECTIONS[a]
-            d = food_dist.get((px + dx, py + dy), max_dist)
+            nxt = (px + dx, py + dy)
+            d = 0.0 if walls[nxt[0]][nxt[1]] else food_dist.get((px + dx, py + dy), max_dist)
             features.append(d / max_dist)  # distance BFS par direction (4)
         features.append(len(foods) / (width + height))  # nourriture restante (1)
     else:
         features += [1.0] * len(ACTIONS) + [0.0]
 
-    return torch.tensor(features, dtype=torch.float32)  # tenseur de taille 27
+    return torch.tensor(features, dtype=torch.float32)  # tenseur de taille 31
 
 
 class PacmanDataset(Dataset):

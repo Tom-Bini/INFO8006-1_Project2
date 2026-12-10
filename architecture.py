@@ -1,8 +1,8 @@
 import torch
 import torch.nn as nn
 
-FEATURE_SIZE = 27
-hidden_dims = [256, 256, 256, 256]
+FEATURE_SIZE = 31
+hidden_dims = [256, 256, 256]
 activation = nn.ReLU()
 
 class PacmanNetwork(nn.Module):
