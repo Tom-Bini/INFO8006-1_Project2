@@ -51,13 +51,13 @@ class Pipeline(nn.Module):
         self.model = PacmanNetwork()
 
         self.criterion = self.model.criterion
-        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=1e-3)
+        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=1e-3) 
 
     def train(self):
         print("Beginning of the training of your network...")
 
         batch_size = 256
-        epochs = 512
+        epochs = 64
 
         train_set, val_set = self.split_by_layout()
 
@@ -110,8 +110,8 @@ class Pipeline(nn.Module):
             print(f"Epoch {epoch + 1}/{epochs} - loss: {train_loss:.4f} - "
                 f"val loss: {val_loss:.4f} - val acc: {val_acc:.3f}")
             title = f"training_curves_{epochs}epoch"
-            plot_history(history, path = title)
 
+        plot_history(history, path = title)
         torch.save(self.model.state_dict(), "pacman_model.pth")
         print("Model saved !")
 

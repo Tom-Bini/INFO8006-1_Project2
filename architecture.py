@@ -1,8 +1,8 @@
 import torch
 import torch.nn as nn
 
-FEATURE_SIZE = 20
-hidden_dims = [10, 10, 10]
+FEATURE_SIZE = 27
+hidden_dims = [256, 256, 256, 256]
 activation = nn.ReLU()
 
 class PacmanNetwork(nn.Module):
@@ -25,7 +25,7 @@ class PacmanNetwork(nn.Module):
         # we pack the list of all the layers and activation in a sequential network. Layers will be evaluated following the order in the list
         self.mlp = nn.Sequential(*(self.mlp + head))
 
-        # we use a  cross-entropy loss as it is a problem between 4 choice : NORTH, EAST, WEST, SOUTH
+        # we use a  cross-entropy loss as it is a problem between 4 choice : NORTH, SOUTH, EST, WEST
         self.criterion = nn.CrossEntropyLoss()
 
     def forward(self, x):
