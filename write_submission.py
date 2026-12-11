@@ -2,7 +2,7 @@ import pickle
 import torch
 import pandas as pd
 
-from data import state_to_tensor
+from data import ACTIONS, state_to_tensor
 from architecture import PacmanNetwork
 
 
@@ -25,16 +25,21 @@ class SubmissionWriter:
         self.model.eval()
 
     def predict_on_testset(self):
-        """
-        Generate predictions for the test set.
-
-        !!! Your predicted actions should follow the same order
-        as the test set provided.
-        """
         actions = []
         for state in self.test_set:
             x = state_to_tensor(state).unsqueeze(0)
-            # Your code here
+            with torch.no_grad():
+                logits = self.model(x).squeeze(0)
+
+            legal = state.getLegalPacmanActions()
+            action = None
+            for i in torch.argsort(logits, descending=True).tolist():
+                if ACTIONS[i] in legal:
+                    action = ACTIONS[i]
+                    break
+            if action is None:
+                action = ACTIONS[logits.argmax().item()]
+            actions.append(action)
         return actions
 
     def write_csv(self, actions, file_name="submission"):

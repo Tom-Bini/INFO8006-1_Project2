@@ -91,7 +91,7 @@ def state_to_tensor(state):
             for a in ACTIONS:
                 dx, dy = DIRECTIONS[a]
                 nxt = (px + dx, py + dy)
-                d = 0.0 if walls[nxt[0]][nxt[1]] else ghost_dist.get((px + dx, py + dy), max_dist)
+                d = ghost_dist.get((px + dx, py + dy), max_dist)
                 features.append(d / max_dist)  # distance BFS par direction (4)
         else:
             features += [0.0] + [1.0] * len(ACTIONS)
@@ -117,9 +117,9 @@ def state_to_tensor(state):
         for a in ACTIONS:
             dx, dy = DIRECTIONS[a]
             nxt = (px + dx, py + dy)
-            d = 0.0 if walls[nxt[0]][nxt[1]] else food_dist.get((px + dx, py + dy), max_dist)
+            d = food_dist.get((px + dx, py + dy), max_dist)
             features.append(d / max_dist)  # distance BFS par direction (4)
-        features.append(len(foods) / (width + height))  # nourriture restante (1)
+        features.append(len(foods) / max_dist)  # nourriture restante (1)
     else:
         features += [1.0] * len(ACTIONS) + [0.0]
 
