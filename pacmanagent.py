@@ -32,10 +32,8 @@ class PacmanAgent(Agent):
 
         legal = state.getLegalPacmanActions()
 
-
         for i in torch.argsort(logits, descending=True).tolist():
             if ACTIONS[i] in legal:
                 return ACTIONS[i]
 
-        
-        return  Directions.STOP
+        return Directions.STOP
