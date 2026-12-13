@@ -3,7 +3,6 @@ import os
 import torch
 from torch.utils.data import Dataset
 from collections import deque
-from multiprocessing import Pool
 
 from pacman_module.pacman import GameState
 
@@ -11,9 +10,10 @@ ACTIONS = ["North", "South", "East", "West"]
 DIRECTIONS = {"North": (0, 1), "South": (0, -1),
               "East": (1, 0), "West": (-1, 0)}
 ACTION_TO_IDX = {a: i for i, a in enumerate(ACTIONS)}
-MAX_GHOSTS = 2 # Dans le fichier des data sur quoi on train il y a que 1 ou 2 ghost
+MAX_GHOSTS = 2  # Le dataset ne contient que des parties à 1 ou 2 fantômes
 SEARCH_DEPTH = 3  # profondeur du minimax
 INF = float("inf")
+
 
 def bfs_distances(walls, sources):
     """Distance (en cases, murs contournés) de chaque case à la source."""
@@ -32,10 +32,10 @@ def bfs_distances(walls, sources):
                 queue.append(nxt)
     return dist
 
+
 def safe_area(walls, start, blocked, ghost_dist):
     """Nombre de cases atteignables depuis start avant les fantômes."""
-    inf = float("inf")
-    if 1 >= ghost_dist.get(start, inf):
+    if 1 >= ghost_dist.get(start, INF):
         return 0
     seen = {start: 1}
     queue = deque([start])
@@ -51,7 +51,7 @@ def safe_area(walls, start, blocked, ghost_dist):
             if walls[nxt[0]][nxt[1]]:
                 continue
             t = seen[(x, y)] + 1
-            if t < ghost_dist.get(nxt, inf):
+            if t < ghost_dist.get(nxt, INF):
                 seen[nxt] = t
                 queue.append(nxt)
     return len(seen)
@@ -94,17 +94,24 @@ def min_value(state, ghost, depth, alpha, beta):
             continue
         child = state.generateSuccessor(ghost, action)
         if ghost == state.getNumAgents() - 1:
+            # Dernier fantôme : retour à Pacman, un tour complet en moins
             v = min(v, max_value(child, depth - 1, alpha, beta))
-            if v <= alpha:
-                return v
-            beta = min(beta, v)
         else:
+            # Encore un fantôme à faire jouer, même tour
             v = min(v, min_value(child, ghost + 1, depth, alpha, beta))
+        if v <= alpha:          # if v <= alpha then return v
+            return v
+        beta = min(beta, v)     # beta <- MIN(beta, v)
     return v
 
 
 def minimax_values(state, depth):
-    """Comme minimax_values, mais avec max_value / min_value."""
+    """Valeur exacte de chaque action de ACTIONS (None si illégale).
+
+    Chaque action est évaluée avec des bornes neuves (-INF, INF) : avec
+    des bornes partagées, les actions moins bonnes ne renverraient qu'une
+    borne, et les features seraient fausses.
+    """
     legal = state.getLegalPacmanActions()
     values = []
     for action in ACTIONS:
@@ -154,7 +161,8 @@ def state_to_tensor(state):
 
     features = []
 
-    # Actions légales (4) + mur et nourriture dans chaque case voisine (8) -> total: 12
+    # Actions légales (4) + mur et nourriture dans chaque case voisine (8)
+    # -> total: 12
     for a in ACTIONS:
         dx, dy = DIRECTIONS[a]
         features.append(float(a in legal))
@@ -173,13 +181,13 @@ def state_to_tensor(state):
             features.append(1.0)  # présence (1)
             for a in ACTIONS:
                 dx, dy = DIRECTIONS[a]
-                nxt = (px + dx, py + dy)
                 d = ghost_dist.get((px + dx, py + dy), max_dist)
-                features.append(d / max_dist)  # distance BFS par direction (4)
+                features.append(d / max_dist)  # distance BFS par direction
         else:
             features += [0.0] + [1.0] * len(ACTIONS)
 
-    # Espace de fuite : cases atteignables avant les fantômes, par action (4)
+    # Espace de fuite : cases atteignables avant les fantômes, par action
+    # (4) -> total: 26
     ghost_cells = [(int(gx), int(gy)) for gx, gy in ghosts]
     ghost_all = bfs_distances(walls, ghost_cells)
     free_cells = width * height - len(walls.asList())
@@ -192,34 +200,24 @@ def state_to_tensor(state):
             area = safe_area(walls, nxt, (px, py), ghost_all)
             features.append(area / free_cells)
 
-    # Nourriture : distance BFS multi-source vers la nourriture la plus proche
-    # dans chaque direction (4) + proportion de nourriture restante (1) -> total: 27
+    # Nourriture : distance BFS multi-source vers la nourriture la plus
+    # proche dans chaque direction (4) + nourriture restante (1)
+    # -> total: 31
     foods = food.asList()
     if foods:
         food_dist = bfs_distances(walls, foods)
         for a in ACTIONS:
             dx, dy = DIRECTIONS[a]
-            nxt = (px + dx, py + dy)
             d = food_dist.get((px + dx, py + dy), max_dist)
-            features.append(d / max_dist)  # distance BFS par direction (4)
+            features.append(d / max_dist)  # distance BFS par direction
         features.append(len(foods) / max_dist)  # nourriture restante (1)
     else:
         features += [1.0] * len(ACTIONS) + [0.0]
-        
+
+    # Lookahead minimax (12) -> total: 43
     features += minimax_features(state)
 
-    return torch.tensor(features, dtype=torch.float32)  # tenseur de taille 31
-
-def compute_features_as_list(state):
-    """Calcule les features d'un état et les renvoie sous forme de liste.
-
-    Cette fonction est exécutée par les processus parallèles. Elle doit
-    être en dehors de la classe pour que Pool puisse l'envoyer aux autres
-    processus.
-    """
-    features_tensor = state_to_tensor(state)
-    features_list = features_tensor.tolist()
-    return features_list
+    return torch.tensor(features, dtype=torch.float32)  # 43 features
 
 
 class PacmanDataset(Dataset):
@@ -243,39 +241,14 @@ class PacmanDataset(Dataset):
             self.layouts = saved["layouts"]
             return
 
-        # On sépare les états et les actions de l'expert
-        states = []
-        expert_actions = []
-        for s, a in data:
-            states.append(s)
-            expert_actions.append(a)
-
-        # Calcul des features en parallèle
-        #
-        # Pool() lance un processus par cœur du processeur.
-        # pool.map(f, liste) fait la même chose que
-        #     [f(x) for x in liste]
-        # mais en répartissant les éléments entre les processus.
-        # chunksize=100 : chaque processus reçoit les états par paquets
-        # de 100 (moins d'allers-retours entre processus).
+        # Calcul des features, un état à la fois
         print(f"Calcul des features (profondeur {SEARCH_DEPTH})...")
-        pool = Pool()
-        all_features = pool.map(compute_features_as_list, states,
-                                chunksize=100)
-        pool.close()
-        pool.join()
-
-        # On reconvertit chaque liste en tensor
         self.inputs = []
-        for features_list in all_features:
-            self.inputs.append(torch.tensor(features_list,
-                                            dtype=torch.float32))
-
-        # Actions de l'expert et layouts (comme avant)
         self.actions = []
         self.layouts = []
         layout_ids = {}
-        for s, a in zip(states, expert_actions):
+        for s, a in data:
+            self.inputs.append(state_to_tensor(s))
             action_index = ACTION_TO_IDX[a]
             self.actions.append(torch.tensor(action_index,
                                              dtype=torch.long))
@@ -283,6 +256,8 @@ class PacmanDataset(Dataset):
             if walls not in layout_ids:
                 layout_ids[walls] = len(layout_ids)
             self.layouts.append(layout_ids[walls])
+            if len(self.inputs) % 1000 == 0:
+                print(f"{len(self.inputs)} / {len(data)} états")
 
         # On sauvegarde pour ne plus jamais recalculer
         torch.save({"inputs": self.inputs,
