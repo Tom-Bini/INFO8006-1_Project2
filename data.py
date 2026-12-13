@@ -13,6 +13,7 @@ DIRECTIONS = {"North": (0, 1), "South": (0, -1),
 ACTION_TO_IDX = {a: i for i, a in enumerate(ACTIONS)}
 MAX_GHOSTS = 2 # Dans le fichier des data sur quoi on train il y a que 1 ou 2 ghost
 SEARCH_DEPTH = 3  # profondeur du minimax
+INF = float("inf")
 
 def bfs_distances(walls, sources):
     """Distance (en cases, murs contournés) de chaque case à la source."""
@@ -67,48 +68,52 @@ def evaluate(state):
     return state.getScore() - dist[state.getPacmanPosition()]
 
 
-def minimax(state, agent, depth):
-    """Valeur de `state` quand c'est au tour de `agent` de jouer,
-    avec encore `depth` tours complets à simuler."""
-
+def max_value(state, depth, alpha, beta):
+    """MAX-VALUE : tour de Pacman (agent 0)."""
     if state.isWin() or state.isLose() or depth == 0:
         return evaluate(state)
-
-    next_agent = (agent + 1) % state.getNumAgents()
-
-    if next_agent == 0:
-        next_depth = depth - 1
-    else:
-        next_depth = depth
- 
-    values = []
-
-    for action in state.getLegalActions(agent):
+    v = -INF
+    for action in state.getLegalActions(0):
         if action == "Stop":
             continue
-        child = state.generateSuccessor(agent, action)
-        values.append(minimax(child, next_agent, next_depth))
+        child = state.generateSuccessor(0, action)
+        v = max(v, min_value(child, 1, depth, alpha, beta))
+        if v >= beta:           # if v >= beta then return v
+            return v
+        alpha = max(alpha, v)   # alpha <- MAX(alpha, v)
+    return v
 
-    if agent == 0:
-        return max(values)
-    return min(values)
+
+def min_value(state, ghost, depth, alpha, beta):
+    """MIN-VALUE : tour du fantôme `ghost` (1 ou 2)."""
+    if state.isWin() or state.isLose():
+        return evaluate(state)
+    v = INF
+    for action in state.getLegalActions(ghost):
+        if action == "Stop":
+            continue
+        child = state.generateSuccessor(ghost, action)
+        if ghost == state.getNumAgents() - 1:
+            v = min(v, max_value(child, depth - 1, alpha, beta))
+            if v <= alpha:
+                return v
+            beta = min(beta, v)
+        else:
+            v = min(v, min_value(child, ghost + 1, depth, alpha, beta))
+    return v
 
 
 def minimax_values(state, depth):
-    """Valeur minimax de chaque action de ACTIONS (None si illégale)."""
-
+    """Comme minimax_values, mais avec max_value / min_value."""
     legal = state.getLegalPacmanActions()
     values = []
-
     for action in ACTIONS:
         if action not in legal:
             values.append(None)
         else:
             child = state.generatePacmanSuccessor(action)
-            values.append(minimax(child, 1, depth))
-
+            values.append(min_value(child, 1, depth, -INF, INF))
     GameState.getAndResetExplored()
-
     return values
 
 
@@ -122,7 +127,7 @@ def minimax_features(state):
         if v is None:
             features += [-5.0, 0.0]
         else:
-            features += [min(v - best / 10, -5.0), float(v == best)]
+            features += [max((v - best) / 10, -5.0), float(v == best)]
 
     first = values.index(best)
     features += [float(i == first) for i in range(len(ACTIONS))]
