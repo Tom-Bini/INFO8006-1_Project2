@@ -12,7 +12,7 @@ DIRECTIONS = {"North": (0, 1), "South": (0, -1),
               "East": (1, 0), "West": (-1, 0)}
 ACTION_TO_IDX = {a: i for i, a in enumerate(ACTIONS)}
 MAX_GHOSTS = 2 # Dans le fichier des data sur quoi on train il y a que 1 ou 2 ghost
-SEARCH_DEPTH = 2  # profondeur du minimax
+SEARCH_DEPTH = 3  # profondeur du minimax
 
 def bfs_distances(walls, sources):
     """Distance (en cases, murs contournés) de chaque case à la source."""
