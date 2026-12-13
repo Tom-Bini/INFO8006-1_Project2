@@ -9,6 +9,8 @@ import matplotlib.pyplot as plt
 from architecture import PacmanNetwork
 from data import PacmanDataset
 
+FULL_TRAIN = True
+
 
 #GRAPH
 def plot_history(history, path="training_curves.png"):
@@ -60,6 +62,8 @@ class Pipeline(nn.Module):
         epochs = 64
 
         train_set, val_set = self.split_by_layout()
+        if FULL_TRAIN:
+            train_set = self.dataset
 
         loader_train = DataLoader(train_set, batch_size=batch_size, shuffle=True) 
         # The shuffle argument allow to have varying batch at every cycling on the dataloader.
