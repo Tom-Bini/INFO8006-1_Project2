@@ -3,6 +3,7 @@ import os
 import torch
 from torch.utils.data import Dataset
 from collections import deque
+from multiprocessing import Pool
 
 from pacman_module.pacman import GameState
 
@@ -204,6 +205,17 @@ def state_to_tensor(state):
 
     return torch.tensor(features, dtype=torch.float32)  # tenseur de taille 31
 
+def compute_features_as_list(state):
+    """Calcule les features d'un état et les renvoie sous forme de liste.
+
+    Cette fonction est exécutée par les processus parallèles. Elle doit
+    être en dehors de la classe pour que Pool puisse l'envoyer aux autres
+    processus.
+    """
+    features_tensor = state_to_tensor(state)
+    features_list = features_tensor.tolist()
+    return features_list
+
 
 class PacmanDataset(Dataset):
     def __init__(self, path):
@@ -217,6 +229,7 @@ class PacmanDataset(Dataset):
         with open(path, "rb") as f:
             data = pickle.load(f)
 
+        # Si les features ont déjà été calculées, on les recharge
         cache = f"datasets/features_depth{SEARCH_DEPTH}.pt"
         if os.path.exists(cache):
             saved = torch.load(cache)
@@ -225,20 +238,52 @@ class PacmanDataset(Dataset):
             self.layouts = saved["layouts"]
             return
 
-        layout_ids = {}
+        # On sépare les états et les actions de l'expert
+        states = []
+        expert_actions = []
+        for s, a in data:
+            states.append(s)
+            expert_actions.append(a)
+
+        # Calcul des features en parallèle
+        #
+        # Pool() lance un processus par cœur du processeur.
+        # pool.map(f, liste) fait la même chose que
+        #     [f(x) for x in liste]
+        # mais en répartissant les éléments entre les processus.
+        # chunksize=100 : chaque processus reçoit les états par paquets
+        # de 100 (moins d'allers-retours entre processus).
+        print(f"Calcul des features (profondeur {SEARCH_DEPTH})...")
+        pool = Pool()
+        all_features = pool.map(compute_features_as_list, states,
+                                chunksize=100)
+        pool.close()
+        pool.join()
+
+        # On reconvertit chaque liste en tensor
         self.inputs = []
+        for features_list in all_features:
+            self.inputs.append(torch.tensor(features_list,
+                                            dtype=torch.float32))
+
+        # Actions de l'expert et layouts (comme avant)
         self.actions = []
         self.layouts = []
-
-        for s, a in data:
-            x = state_to_tensor(s)
-            self.inputs.append(x)
-            self.actions.append(torch.tensor(ACTION_TO_IDX[a], dtype=torch.long))
+        layout_ids = {}
+        for s, a in zip(states, expert_actions):
+            action_index = ACTION_TO_IDX[a]
+            self.actions.append(torch.tensor(action_index,
+                                             dtype=torch.long))
             walls = tuple(s.getWalls().asList())
-            self.layouts.append(layout_ids.setdefault(walls, len(layout_ids)))
+            if walls not in layout_ids:
+                layout_ids[walls] = len(layout_ids)
+            self.layouts.append(layout_ids[walls])
 
-        torch.save({"inputs": self.inputs, "actions": self.actions,
+        # On sauvegarde pour ne plus jamais recalculer
+        torch.save({"inputs": self.inputs,
+                    "actions": self.actions,
                     "layouts": self.layouts}, cache)
+        print(f"Features sauvegardées dans {cache}")
 
     def __len__(self):
         return len(self.inputs)
