@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 
-FEATURE_SIZE = 31
+FEATURE_SIZE = 43
 hidden_dims = [256, 256, 256]
 activation = nn.ReLU()
 

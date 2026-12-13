@@ -4,11 +4,14 @@ import torch
 from torch.utils.data import Dataset
 from collections import deque
 
+from pacman_module.pacman import GameState
+
 ACTIONS = ["North", "South", "East", "West"]
 DIRECTIONS = {"North": (0, 1), "South": (0, -1),
               "East": (1, 0), "West": (-1, 0)}
 ACTION_TO_IDX = {a: i for i, a in enumerate(ACTIONS)}
 MAX_GHOSTS = 2 # Dans le fichier des data sur quoi on train il y a que 1 ou 2 ghost
+SEARCH_DEPTH = 1  # profondeur du minimax
 
 def bfs_distances(walls, sources):
     """Distance (en cases, murs contournés) de chaque case à la source."""
@@ -50,6 +53,80 @@ def safe_area(walls, start, blocked, ghost_dist):
                 seen[nxt] = t
                 queue.append(nxt)
     return len(seen)
+
+
+def evaluate(state):
+    """Score du jeu - distance BFS à la pastille la plus proche."""
+    foods = state.getFood().asList()
+    if not foods:
+        return state.getScore()
+
+    dist = bfs_distances(state.getWalls(), foods)
+
+    return state.getScore() - dist[state.getPacmanPosition()]
+
+
+def minimax(state, agent, depth):
+    """Valeur de `state` quand c'est au tour de `agent` de jouer,
+    avec encore `depth` tours complets à simuler."""
+
+    if state.isWin() or state.isLose() or depth == 0:
+        return evaluate(state)
+
+    next_agent = (agent + 1) % state.getNumAgents()
+
+    if next_agent == 0:
+        next_depth = depth - 1
+    else:
+        next_depth = depth
+ 
+    values = []
+
+    for action in state.getLegalActions(agent):
+        if action == "Stop":
+            continue
+        child = state.generateSuccessor(agent, action)
+        values.append(minimax(child, next_agent, next_depth))
+
+    if agent == 0:
+        return max(values)
+    return min(values)
+
+
+def minimax_values(state, depth):
+    """Valeur minimax de chaque action de ACTIONS (None si illégale)."""
+
+    legal = state.getLegalPacmanActions()
+    values = []
+
+    for action in ACTIONS:
+        if action not in legal:
+            values.append(None)
+        else:
+            child = state.generatePacmanSuccessor(action)
+            values.append(minimax(child, 1, depth))
+
+    GameState.getAndResetExplored()
+
+    return values
+
+
+def minimax_features(state):
+    """12 features tirées des valeurs minimax des 4 actions."""
+    values = minimax_values(state, SEARCH_DEPTH)
+    best = max(v for v in values if v is not None)
+
+    features = []
+    for v in values:
+        if v is None:
+            features += [-5.0, 0.0]
+        else:
+            features += [min(v - best / 10, -5.0), float(v == best)]
+
+    first = values.index(best)
+    features += [float(i == first) for i in range(len(ACTIONS))]
+    return features
+
 
 def state_to_tensor(state):
     """
@@ -122,6 +199,8 @@ def state_to_tensor(state):
         features.append(len(foods) / max_dist)  # nourriture restante (1)
     else:
         features += [1.0] * len(ACTIONS) + [0.0]
+        
+    features += minimax_features(state)
 
     return torch.tensor(features, dtype=torch.float32)  # tenseur de taille 31
 
