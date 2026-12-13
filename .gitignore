@@ -5,3 +5,5 @@ pacman_module/__pycache__
 notes.md
 temp_test.py
 datasets/features_*.pt
+*.txt
+submission*.csv
