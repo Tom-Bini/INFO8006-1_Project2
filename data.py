@@ -1,5 +1,5 @@
 import pickle
-
+import os
 import torch
 from torch.utils.data import Dataset
 from collections import deque
@@ -217,6 +217,14 @@ class PacmanDataset(Dataset):
         with open(path, "rb") as f:
             data = pickle.load(f)
 
+        cache = f"datasets/features_depth{SEARCH_DEPTH}.pt"
+        if os.path.exists(cache):
+            saved = torch.load(cache)
+            self.inputs = saved["inputs"]
+            self.actions = saved["actions"]
+            self.layouts = saved["layouts"]
+            return
+
         layout_ids = {}
         self.inputs = []
         self.actions = []
@@ -228,6 +236,9 @@ class PacmanDataset(Dataset):
             self.actions.append(torch.tensor(ACTION_TO_IDX[a], dtype=torch.long))
             walls = tuple(s.getWalls().asList())
             self.layouts.append(layout_ids.setdefault(walls, len(layout_ids)))
+
+        torch.save({"inputs": self.inputs, "actions": self.actions,
+                    "layouts": self.layouts}, cache)
 
     def __len__(self):
         return len(self.inputs)
